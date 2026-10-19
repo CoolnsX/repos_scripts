@@ -10,19 +10,15 @@ c_reset="\033[0m"
 
 down() {
 	tput reset
-	info_$os "Torrent: Downloading"
-	aria2c --file-allocation=trunc -d "$download_dir" --select-file="$2" --seed-time=0 --seed-ratio='0.0' --summary-interval=0 "$1" && info_$os "Torrent: Download complete" && return 0
-	error_$os "Torrent: Error!!"
+	info "Torrent: Downloading"
+	aria2c --file-allocation=trunc -d "${download_dir:-$HOME}" --select-file="$2" --seed-time=0 --seed-ratio='0.0' --summary-interval=0 "$1" && info "Torrent: Download complete" && return 0
+	error "Torrent: Error!!"
 }
 
 magnet="$1"
 if [ "$(uname -o)" = "Android" ]; then
-	os="droid"
-	download_dir="/sdcard"
 	[ -z "$magnet" ] && magnet="$(termux-clipboard-get)"
 else
-	os="linux"
-	download_dir="$HOME/Softwares"
 	[ -z "$magnet" ] && magnet="$(wl-paste)"
 	terminal="${TERMINAL:-foot}"
 	prefix="setsid -f $terminal -e"
@@ -32,13 +28,12 @@ else
 	}
 fi
 
-#import generic functions
-# shellcheck source=./.functions
-. "$(dirname "$0")"/.functions
+# shellcheck disable=SC1091 source=./.functions
+. "${0%/*}/.functions"
 
 filepath="$HOME/.cache"
 #check if the url is magnet
-! printf "%s" "$magnet" | grep -qE "magnet:\?xt=urn:btih:|\.torrent$" && error_$os "Not a valid magnet link!" && exit 0
+! printf "%s" "$magnet" | grep -qE "magnet:\?xt=urn:btih:|\.torrent$" && error "Not a valid magnet link!" && exit 0
 
 # check if the variable is actuall magnet-link or file
 if printf '%s' "$magnet" | grep -qE "\.torrent$"; then

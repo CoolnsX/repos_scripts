@@ -1,18 +1,11 @@
 #!/bin/sh
 
-if [ "$(uname -o)" = "Android" ]; then
-	os="droid"
-	script_dir="$HOME/.shortcuts"
-else
-	os="linux"
-	script_dir="$HOME/repos_scripts"
-fi
-
-. $script_dir/.functions
-info_$os "Parsing SubsPlease RSS... Please Wait..."
+# shellcheck disable=SC1091 source=./.functions
+. "${0%/*}/.functions"
+info "Parsing SubsPlease RSS... Please Wait..."
 data=$(curl -s "https://subsplease.org/rss/?r=1080" | sed 's/<item>/\n/g')
-name=$(printf "%s" "$data" | sed -nE 's_^.*Please\] (.*)</title>.*size>(.*)</subs.*_(\2) > \1_p' | menu_$os "Search Anime: ")
+name=$(printf "%s" "$data" | sed -nE 's_^.*Please\] (.*)</title>.*size>(.*)</subs.*_(\2) > \1_p' | menu "Search Anime: ")
 [ -z "$name" ] && exit 0
 id=$(printf "%s" "$name" | sed -nE 's/.*\[(.*)\].*/\1/p')
 magnet=$(printf "%s" "$data" | sed -nE "s_.*<link>(.*$id.*)</link>.*_\1_p" | sed 's/amp;//g')
-torrent_$os "$magnet" "f"
+torrent "$magnet" "f"

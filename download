@@ -6,14 +6,8 @@ info() {
 	printf "\033[1;36m%s\033[0m\n" "$2" "$3" "$1"
 }
 
-notify_droid() {
-	info "$1"
-	termux-notification -c "$1"
-}
-
-notify_linux() {
-	info "$1"
-	notify-send -e -i "$3" -h "string:x-canonical-private-synchronous:${0##*/}" -t "${2:-5000}" "$1" "$4"
+yt_dlp_fallback() {
+	yt-dlp "$@" || yt-dlp --proxy "http://alpha:3128" "$@"
 }
 
 compress() {
@@ -24,13 +18,13 @@ compress() {
 		ffmpeg -loglevel error -i "$1" -c:v libx264 -c:a copy -crf "$i" "$process_file" -y -progress - | while read -r line; do
 			complete=$(printf "%s\n" "$line" | sed -nE 's|out_time=(.*)|\1|p')
 			size=$(du -m "$process_file" | cut -f1)
-			[ -n "$complete" ] && notify_$os "Compressing File under $target_size_mb MB Using Quality Preset : $i.." "700" "ffmpeg" "$complete / $duration ($size MB)"
+			[ -n "$complete" ] && notify "Compressing File under $target_size_mb MB Using Quality Preset : $i.." "700" "ffmpeg" "$complete / $duration ($size MB)"
 			[ "$size" -gt "$target_size_mb" ] && killall -s KILL ffmpeg && break
 		done
 		[ "$(du -m "$process_file" | cut -f1)" -lt "$target_size_mb" ] && break
 		: $((i += 1))
 	done
-	notify_$os "File Successfully compressed with Quality Preset : $i" "1000" "ffmpeg"
+	notify "File Successfully compressed with Quality Preset : $i" "1000" "ffmpeg"
 	[ -f "$process_file" ] && filepath=$process_file
 }
 
@@ -79,14 +73,20 @@ case $(uname -o) in
 	*ndroid*)
 		download_dir="/sdcard"
 		[ -z "$link" ] && link=$(termux-clipboard-get)
-		os="droid"
 		yt_dlp_extra_args=""
+		notify() {
+			info "$1"
+			termux-notification -c "$1"
+		}
 		;;
 	*)
 		download_dir="$HOME"
 		[ -z "$link" ] && link=$(wl-paste)
-		os="linux"
 		yt_dlp_extra_args="--cookies-from-browser firefox"
+		notify() {
+			info "$1"
+			notify-send -e -i "$3" -h "string:x-canonical-private-synchronous:${0##*/}" -t "${2:-5000}" "$1" "$4"
+		}
 		;;
 esac
 
@@ -96,7 +96,8 @@ info "Downloading Video.."
 
 truncate -s0 "$yt_dlp_logs" # truncate file if exists, creates if doesn't exists
 
-yt-dlp $yt_dlp_extra_args -S "filesize:10M" -t mp4 "$link" -o "$download_dir/%(title)s.%(ext)s" | tee "$yt_dlp_logs"
+#shellcheck disable=SC2086
+yt_dlp_fallback $yt_dlp_extra_args -S "filesize:10M" -t mp4 "$link" -o "$download_dir/%(title)s.%(ext)s" | tee "$yt_dlp_logs"
 
 filepath=$(sed -nE "s|.*($download_dir.*\.mp4).*|\1|p" "$yt_dlp_logs" | head -1)
 
@@ -114,7 +115,7 @@ send_matrix_msg "$filepath"
 # unload matrix creds
 matrix_creds "unload"
 
-notify_$os "Video Sent to Matrix"
+notify "Video Sent to Matrix"
 
 rm -f "$filepath" "$process_file" "$yt_dlp_logs"
 exit 0

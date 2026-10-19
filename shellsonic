@@ -71,6 +71,7 @@ err() {
 
 menu() {
 	if command -v bemenu >/dev/null; then
+		# shellcheck disable=SC2086
 		bemenu -R 20 $3 --accept-single --fn 'IBM Plex Sans 15' -i -c -W 0.5 -B 2 -p "$1" -l 26 -I "${2:-0}" -P ">>" --bdr="#$GLOBAL_ACCENT" --tf="#$GLOBAL_ACCENT" --hf="#$GLOBAL_ACCENT"
 	else
 		fzf --prompt="$1" --height=25 --reverse --border=horizontal --header="${2:-0}" --marker=">>"
@@ -247,7 +248,7 @@ play() {
 	stream_url="$SS_URL/rest/stream?id=$id&u=$SS_USER&t=$TOKEN&s=$SALT&v=$API_VERSION&c=${0##*/}"
 	[ -n "$2" ] && success "Playing $title on mpv\n"
 	curl -s "$SS_URL/rest/getCoverArt?id=$coverId&u=$SS_USER&t=$TOKEN&s=$SALT&v=$API_VERSION&c=${0##*/}&size=300" -o "$tmpdir/default.jpg" && notify-send -e -h "string:x-canonical-private-synchronous:${0##*/}" -i "$tmpdir/default.jpg" "Now Playing" "$title" -t 5000
-	pgrep -f "$socket" >/dev/null || setsid -f mpv --really-quiet --input-ipc-server="$socket" --idle --quiet --no-audio-display >/dev/null
+	pgrep -f "$socket" >/dev/null || setsid -f mpv --no-config --really-quiet --input-ipc-server="$socket" --idle --quiet --no-audio-display >/dev/null
 	while [ ! -S "$socket" ]; do sleep 1; done
 	printf '{"command":["loadfile","%s","replace"]}\n' "$stream_url" | socat -u - "$socket"
 	song_title="${title%% BY *}"
@@ -270,10 +271,9 @@ play_next() {
 		: $((i += 1))
 		play "$(sed -n "${i}p" "$tmpdir/next")"
 	else
-		#shellcheck source=/dev/null
-		#shellcheck disable=SC1091
-		[ -f "$tmpdir/current" ] && . "$tmpdir/current"
-		notify-send -e -h "string:x-canonical-private-synchronous:${0##*/}" -i "$tmpdir/default.jpg" "Listening @ $(basename "$0")" "$SONG BY $ARTIST"
+		#shellcheck disable=SC1091 source=/tmp/shellsonic/current
+		. "$tmpdir/current"
+		notify-send -e -h "string:x-canonical-private-synchronous:${0##*/}" -i "$tmpdir/default.jpg" "Listening @ $(basename "$0")" "${SONG:-none} BY ${ARTIST:-none}"
 		next=$(nl -n'ln' "$tmpdir/next" | sed "s/^$i /*& /" | menu "SS-music [play-next]: " "$((i - 1))")
 		[ -z "$next" ] && return 0
 		i=$(printf '%s' "$next" | sed 's/^*//g' | cut -f1 | tr -d ' ')

@@ -178,27 +178,27 @@ play() {
 	[ -z "$id" ] && printf "[ youtube ] Invalid link\n" && exit 1
 
 	#get song's audio url
-	json="{
-	  \"context\": {
-	    \"client\": {
-	      \"clientName\": \"ANDROID\",
-	      \"clientVersion\": \"$yt_ver\",
-	      \"androidSdkVersion\": $((random_no + 30)),
-	      \"userAgent\": \"$yt_agent\",
-	      \"hl\": \"en\",
-	      \"timeZone\": \"UTC\",
-	      \"utcOffsetMinutes\": 0
-	    }
-	  },
-	  \"videoId\": \"$id\",
-	  \"playbackContext\": {
-	    \"contentPlaybackContext\": {
-	      \"html5Preference\": \"HTML5_PREF_WANTS\"
-	    }
-	  },
-	  \"contentCheckOk\": true,
-	  \"racyCheckOk\": true
-	}"
+	# json="{
+	#   \"context\": {
+	#     \"client\": {
+	#       \"clientName\": \"ANDROID\",
+	#       \"clientVersion\": \"$yt_ver\",
+	#       \"androidSdkVersion\": $((random_no + 30)),
+	#       \"userAgent\": \"$yt_agent\",
+	#       \"hl\": \"en\",
+	#       \"timeZone\": \"UTC\",
+	#       \"utcOffsetMinutes\": 0
+	#     }
+	#   },
+	#   \"videoId\": \"$id\",
+	#   \"playbackContext\": {
+	#     \"contentPlaybackContext\": {
+	#       \"html5Preference\": \"HTML5_PREF_WANTS\"
+	#     }
+	#   },
+	#   \"contentCheckOk\": true,
+	#   \"racyCheckOk\": true
+	# }"
 
 	# finding a fix, until then, using yt-dlp (it's slow when getting url)
 	#audio_url=$(get_data "player" "$json" "$yt_agent" | sed -nE 's_.*itag":240,"url":"([^"]*)".*_\1_p')
@@ -211,7 +211,7 @@ play() {
 	fi
 
 	curl -s "https://i.ytimg.com/vi/$id/hqdefault.jpg" -o - | magick convert - -crop 270x270+105+45 "$logdir/default.jpg" && notify-send -e -h "string:x-canonical-private-synchronous:${0##*/}" -i "$logdir/default.jpg" "Now Playing" "$title" -t 5000
-	pgrep -f "$socket" >/dev/null || (setsid -f mpv --really-quiet --input-ipc-server="$socket" --idle --quiet --user-agent="$yt_agent" >/dev/null && sleep 1)
+	pgrep -f "$socket" >/dev/null || (setsid -f mpv --no-config --really-quiet --input-ipc-server="$socket" --idle --quiet --user-agent="$yt_agent" >/dev/null && sleep 1)
 	printf '{"command":["loadfile","%s","replace"]}\n' "$audio_url" | socat - "$socket"
 	printf 'SONG="%s"\nARTIST="%s"\nID="%s"' "$(printf '%s' "$title" | sed 's|[^-]*$||g;s|-$||g;s| $||g;s|^ ||g;s/\\//g;s|"||g')" "$(printf '%s' "$title" | sed 's_.* - __;s| $||;s|"||g')" "$id" >"$logdir/current"
 
