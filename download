@@ -105,11 +105,24 @@ esac
 
 printf "\033[1;34m Video link :\033[0m %s" "$link"
 
+case "$link" in
+    *youtube.com/*|*youtu.be/*|*youtube-nocookie.com/*)
+        info "YouTube detected. Using size-restricted formats..."
+
+        format='bv*[filesize<=8M]+ba[filesize<=2M]/b[filesize<=10M]/bv*[filesize_approx<=8M]+ba[filesize_approx<=2M]/b[filesize_approx<=10M]'
+        ;;
+    *)
+        info "Non-YouTube source. Using best available format..."
+
+        format='bv*+ba/b'
+        ;;
+esac
+
 info "Downloading Video.."
 filepath="$download_dir/video.mp4"
 
 #shellcheck disable=SC2086
-yt_dlp_fallback $yt_dlp_extra_args -f "bv*[filesize<=8M]+ba[filesize<=2M]/b[filesize<=10M]/bv*[filesize_approx<=8M]+ba[filesize_approx<=2M]/b[filesize_approx<=10M]" -t mp4 "$link" -o "$filepath"
+yt_dlp_fallback $yt_dlp_extra_args -f "$format" -t mp4 "$link" -o "$filepath"
 
 [ -z "$filepath" ] && notify "No File Found.." && exit 1
 
