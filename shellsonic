@@ -211,7 +211,7 @@ search_play() {
 	[ -z "$1" ] && query=$(: | menu "SS-music [Search]:") || query="$1"
 	[ -z "$query" ] && notify-send -e "Err.. Search query empty" -u critical -h "string:x-canonical-private-synchronous:${0##*/}" && return 1
 	case "$query" in
-		playlist)
+		playlist|playlists)
 			playlist=$(subsonic_api "getPlaylists" | sed 's/readonly/\n/g' | sed -nE 's|.*"id":"([^"]*)","name":"([^"]*)","songCount":([0-9]*),.*|\2 (\3)\t\1|p' | menu "SS-music [Playlist]:" "" "--ifne")
 			[ -z "$playlist" ] && notify-send -e "Err.. No playlist selected" -u critical -h "string:x-canonical-private-synchronous:${0##*/}" && return 1
 			playlist_id=$(printf '%s' "$playlist" | cut -f2)

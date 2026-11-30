@@ -7,7 +7,7 @@ config_file="$HOME/.jellyfin-cli-config"
 VERSION="2.0.0"
 GLOBAL_FILTER='s|^"Name":"([^"]*)",.*,"Id":"([^"]*)".*"PlaybackPositionTicks":([^,]*),.*|\2\t\1\t\3|p'
 EPISODE_FILTER='s|^"Name":"([^"]*)",.*,"Id":"([^"]*)".*"IndexNumber":([0-9]*),"ParentIndexNumber":([0-9]*),.*"PlaybackPositionTicks":([^,]*),.*"SeriesName":"([^"]*)",.*|\2\t\6 - S\4:E\3 - \1\t\5|p'
-STRIP_UNICODE='s/u0027/-/g;s/u2013/-/g;s/u2014//g;s/u2606/-/g;s/u2019/-/g;s/u00E0//g'
+STRIP_UNICODE='s/u[[:xdigit:]][[:xdigit:]][[:xdigit:]][[:xdigit:]]/-/g'
 
 info() {
 	#shellcheck disable=SC2059
@@ -129,8 +129,10 @@ positionTicks=$playbackPositionTicks
 $skipPositions
 introSkipped=0
 outroSkipped=0
-while sleep 5;do
-	position=\$(echo '{"command" :["get_property","playback-time"]}' | socat - "$socket" 2>/dev/null | sed -nE 's_.*data":([^,]*).*_\1_p' | tr -d '.' | sed 's|$|0|g')
+sleep 5
+
+while sleep 4;do
+	position=\$(echo '{"command" :["get_property","playback-time"]}' | socat - "$socket" 2>/dev/null | sed -nE 's_.*data":([^,]*).*_\1_p' | sed 's|\.||g;s|$|0|g')
 	[ -z "\$position" ] && break
 	positionTicks=\$position
 	[ "\$introSkipped" -eq 0 ] && introSkipped=\$(skipPos "\$introSkipped" "\$positionTicks" "\$op_start" "\$op_end" "Intro Skipped")
@@ -150,7 +152,7 @@ get_curl() {
 }
 
 filter_data() {
-	sed 's|\[{|\n|g;s|},{|\n|g' | sed -nE "$1" | sed -e "$STRIP_UNICODE" -e 's/\\//g' -e '/^$/d'
+	sed 's|\[{|\n|g;s|},{|\n|g' | sed -nE "$1" | sed -e "$STRIP_UNICODE" -e 's/\\//g;s/[()]//g' -e '/^$/d'
 
 }
 
@@ -251,7 +253,7 @@ nextUp() {
 }
 
 menu() {
-	fzf --prompt="$1" --layout=reverse --border -d'\t' --with-nth=2 --preview="curl -sL '$JF_URL/items/{1}/Images/Primary?fillHeight=450&quality=96' -o - | chafa -f sixels;echo '\033[1;36m{2}\n\033[0m\033[1;32m';curl -s '$JF_URL/Items/{1}?ApiKey=$JF_TOKEN' | sed -nE 's|.*,\"Overview\":\"([^\"]*)\",.*|\1|p' | sed -e '$STRIP_UNICODE' -e '/^$/d' | tr -d '\' 2>/dev/null | tr -s ' '" --preview-window=right,50%:wrap
+	fzf --prompt="$1" --layout=reverse --border -d'\t' --with-nth=2 --preview="curl -sL '$JF_URL/items/{1}/Images/Primary?fillHeight=450&quality=96' -o - | chafa -f sixels;echo '\033[1;36m{2}\n\033[0m\033[1;32m';curl -s '$JF_URL/Items/{1}?ApiKey=$JF_TOKEN' | jq '.Overview' -r" --preview-window=right,50%:wrap
 }
 
 check_config_auth || configure

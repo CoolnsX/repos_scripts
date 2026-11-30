@@ -3,7 +3,12 @@
 #shellcheck disable=SC2317,SC2329
 
 info() {
-	printf "\033[1;36m%s\033[0m\n" "$2" "$3" "$1"
+	printf "\n\033[1;36m%s\033[0m\n" "$1"
+}
+
+info_no_newline() {
+	printf "\033[2K\r\033[1;36m%s\033[0m" "$1"
+
 }
 
 yt_dlp_fallback() {
@@ -12,60 +17,68 @@ yt_dlp_fallback() {
 
 compress() {
 	duration=$(ffprobe -hide_banner -i "$1" 2>&1 | sed -nE 's|.*Duration: ([^,]*).*|\1|p')
-	i=20
+	i=24
 
-	while :; do
+	while [ "$i" -le 40 ]; do
 		ffmpeg -loglevel error -i "$1" -c:v libx264 -c:a copy -crf "$i" "$process_file" -y -progress - | while read -r line; do
 			complete=$(printf "%s\n" "$line" | sed -nE 's|out_time=(.*)|\1|p')
 			size=$(du -m "$process_file" | cut -f1)
-			[ -n "$complete" ] && notify "Compressing File under $target_size_mb MB Using Quality Preset : $i.." "700" "ffmpeg" "$complete / $duration ($size MB)"
+			[ -n "$complete" ] && info_no_newline "Compressing File under $target_size_mb MB Using Quality Preset $i: $complete / $duration ($size MB)"
 			[ "$size" -gt "$target_size_mb" ] && killall -s KILL ffmpeg && break
 		done
 		[ "$(du -m "$process_file" | cut -f1)" -lt "$target_size_mb" ] && break
-		: $((i += 1))
+		: $((i += 2))
 	done
 	notify "File Successfully compressed with Quality Preset : $i" "1000" "ffmpeg"
 	[ -f "$process_file" ] && filepath=$process_file
 }
 
 send_matrix_msg() {
-	# file existance
 	[ -f "$1" ] || return 1
 
-	# upload file and get URI
-	file_uri=$(curl "$MX_URL/_matrix/media/v3/upload?filename=$filename" -sX POST -H 'Content-Type: application/octet-stream' -H "Authorization: Bearer $MX_TOKEN" -T "$1" | sed -nE 's|.*"content_uri":"([^"]*)".*|\1|p')
+	file=$1
+	room=${2:-$MX_ROOM}
+	filename=${file##*/}
 
-	#extract specific data from metadata
-	filename="${1##*/}"
-	metadata=$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -show_format "$1")
-	width=$(printf '%s' "$metadata" | sed -nE 's|^width=([^$]*)|\1|p')
-	height=$(printf '%s' "$metadata" | sed -nE 's|^height=([^$]*)|\1|p')
-	duration=$(printf '%s' "$metadata" | sed -nE 's|^duration=([^$]*)|\1|p' | tr -d '.' | sed 's/...$//')
-	durationMSec=$(printf '%d' "$duration")
-	size=$(printf '%s' "$metadata" | sed -nE 's|^size=([^$]*)|\1|p')
+	# Extract metadata as JSON
+	metadata=$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height:format=duration,size -of json "$file") || return 1
 
-	# generate unique key for message
-	uuid=$(uuidgen)
-	json='{
-	  "msgtype": "m.video",
-	  "body": "'"$filename"'",
-	  "info": {
-	    "size": "'"$size"'",
-	    "mimetype": "video/mp4",
-	    "duration": "'"$durationMSec"'",
-	    "w": "'"$width"'",
-	    "h": "'"$height"'"
-	  },
-	  "url": "'"$file_uri"'"
-	}'
+	width=$(printf '%s' "$metadata" | jq -er '.streams[0].width') || return 1
+	height=$(printf '%s' "$metadata" | jq -er '.streams[0].height') || return 1
+	duration=$(printf '%s' "$metadata" | jq -er '.format.duration') || return 1
+	size=$(printf '%s' "$metadata" | jq -er '.format.size') || return 1
 
-	# send a message with media URI
-	curl -sX PUT "$MX_URL/_matrix/client/v3/rooms/${2:-$MX_ROOM}/send/m.room.message/$uuid" -H 'Content-Type: application/json' -H 'Accept: application/json' -H "Authorization: Bearer $MX_TOKEN" -d "$json"
+	# Convert seconds to milliseconds
+	duration=$(awk -v d="$duration" 'BEGIN { printf "%.0f", d * 1000 }')
+
+	# Encode filename for URL
+	encoded_filename=$(jq -rn --arg f "$filename" '$f | @uri') || return 1
+
+	# Upload media
+	upload_response=$(curl -fsS -X POST "$MX_URL/_matrix/media/v3/upload?filename=$encoded_filename" -H 'Content-Type: application/octet-stream' -H "Authorization: Bearer $MX_TOKEN" --data-binary @"$file") || return 1
+
+	file_uri=$(printf '%s' "$upload_response" | jq -er '.content_uri') || return 1
+
+	# Generate JSON
+	json=$(jq -n --arg filename "$filename" --arg uri "$file_uri" --argjson size "$size" --argjson duration "$duration" --argjson width "$width" --argjson height "$height" '{
+            msgtype: "m.video",
+            body: $filename,
+            url: $uri,
+            info: {
+                size: $size,
+                mimetype: "video/mp4",
+                duration: $duration,
+                w: $width,
+                h: $height
+            }
+        }') || return 1
+
+	# Send event
+	curl -fsS -X PUT "$MX_URL/_matrix/client/v3/rooms/$room/send/m.room.message/$(uuidgen)" -H 'Content-Type: application/json' -H "Authorization: Bearer $MX_TOKEN" -d "$json"
 }
 
 #main
 link="$1"
-yt_dlp_logs="${TMPDIR:-/tmp}/${0##*/}-logs"
 process_file="${TMPDIR:-/tmp}/processed.mp4"
 target_size_mb=10
 
@@ -93,13 +106,12 @@ esac
 printf "\033[1;34m Video link :\033[0m %s" "$link"
 
 info "Downloading Video.."
-
-truncate -s0 "$yt_dlp_logs" # truncate file if exists, creates if doesn't exists
+filepath="$download_dir/video.mp4"
 
 #shellcheck disable=SC2086
-yt_dlp_fallback $yt_dlp_extra_args -S "filesize:10M" -t mp4 "$link" -o "$download_dir/%(title)s.%(ext)s" | tee "$yt_dlp_logs"
+yt_dlp_fallback $yt_dlp_extra_args -f "bv*[filesize<=8M]+ba[filesize<=2M]/b[filesize<=10M]/bv*[filesize_approx<=8M]+ba[filesize_approx<=2M]/b[filesize_approx<=10M]" -t mp4 "$link" -o "$filepath"
 
-filepath=$(sed -nE "s|.*($download_dir.*\.mp4).*|\1|p" "$yt_dlp_logs" | head -1)
+[ -z "$filepath" ] && notify "No File Found.." && exit 1
 
 #shellcheck disable=SC1091
 . "$HOME"/.config/.env
@@ -117,5 +129,5 @@ matrix_creds "unload"
 
 notify "Video Sent to Matrix"
 
-rm -f "$filepath" "$process_file" "$yt_dlp_logs"
+rm -f "$filepath" "$process_file"
 exit 0
